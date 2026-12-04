@@ -62,7 +62,20 @@ func main() {
 	headerPrefix := os.Getenv("PROXY_HEADER_PREFIX") // may be empty
 	keyValue := requireEnv("PROXY_KEY")
 
+	// All requests are multiplexed over one pooled HTTP/2 connection. If
+	// that connection silently dies (e.g. a NAT or rootless network relay
+	// drops the flow without a reset), every request hangs on it until the
+	// kernel gives up retransmitting, which takes many minutes. Ping the
+	// upstream when the connection is quiet and close it when the ping goes
+	// unanswered, so in-flight requests fail fast and new ones reconnect.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout: 15 * time.Second,
+		PingTimeout:     15 * time.Second,
+	}
+
 	proxy := &httputil.ReverseProxy{
+		Transport:     transport,
 		FlushInterval: -1, // immediate flush for SSE streaming
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstream)
