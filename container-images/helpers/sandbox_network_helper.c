@@ -6,6 +6,11 @@
  * the sandbox firewall blocks outbound connections. Stateless — no mutable
  * state, no fd tracking.
  *
+ * Messages are only printed when stderr is not a terminal. The agent TUI
+ * itself runs with this library preloaded and owns the terminal, so writing
+ * there corrupts its screen. Tool subprocesses have stderr captured by the
+ * agent, which is where the guidance is read.
+ *
  * Build: gcc -shared -fPIC -Os -s -o sandbox_network_helper.so sandbox_network_helper.c
  */
 
@@ -25,6 +30,16 @@ static const char guidance[] =
 static int is_blocked_error(int err)
 {
 	return err == ECONNREFUSED || err == ETIMEDOUT || err == ENETUNREACH;
+}
+
+/* Report only into captured output, never into the agent's terminal.
+ * isatty() sets errno on failure; callers see the errno of connect(). */
+static int should_report(void)
+{
+	int saved = errno;
+	int tty = isatty(STDERR_FILENO);
+	errno = saved;
+	return !tty;
 }
 
 /* Extract printable address and port from a sockaddr. Returns 1 for
@@ -56,7 +71,8 @@ static int fmt_addr(const struct sockaddr *addr, char *buf, size_t bufsz,
 int connect(int fd, const struct sockaddr *addr, socklen_t len)
 {
 	long ret = syscall(SYS_connect, fd, addr, len);
-	if (ret == -1 && is_blocked_error(errno)) {
+	if (ret == -1 && is_blocked_error(errno) && should_report()) {
+		int saved = errno;
 		char buf[INET6_ADDRSTRLEN];
 		uint16_t port;
 		if (fmt_addr(addr, buf, sizeof(buf), &port))
@@ -64,6 +80,7 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len)
 				"sandbox: connection to %s:%u blocked by firewall."
 				" Route through a container:\n%s",
 				buf, port, guidance);
+		errno = saved;
 	}
 	return ret;
 }
@@ -74,7 +91,7 @@ int getsockopt(int fd, int level, int optname, void *optval, socklen_t *optlen)
 	if (ret == 0 && level == SOL_SOCKET && optname == SO_ERROR
 	    && optlen && *optlen >= (socklen_t)sizeof(int)) {
 		int err = *(int *)optval;
-		if (is_blocked_error(err))
+		if (is_blocked_error(err) && should_report())
 			fprintf(stderr,
 				"sandbox: connection blocked by firewall."
 				" Route through a container:\n%s", guidance);
