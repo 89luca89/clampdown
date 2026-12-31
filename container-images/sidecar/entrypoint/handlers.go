@@ -682,14 +682,27 @@ func handleOpenat(
 	myPIDNS string,
 	notifFD int,
 ) {
-	pathname, err := readStringFromPID(pid, notif.Data.Args[1])
+	handleOpenAtIdx(notif, resp, pid, myPIDNS, notifFD, 1, 2, "openat")
+}
+
+func handleOpenAtIdx(
+	notif *seccompNotif,
+	resp *seccompNotifResp,
+	pid uint32,
+	myPIDNS string,
+	notifFD int,
+	pathIdx int,
+	flagsIdx int,
+	name string,
+) {
+	pathname, err := readStringFromPID(pid, notif.Data.Args[pathIdx])
 	if err != nil {
 		resp.Error = -syscallErrno(err)
-		logf("BLOCKED openat: cannot read path pid=%d: %v", pid, err)
+		logf("BLOCKED %s: cannot read path pid=%d: %v", name, pid, err)
 		return
 	}
 
-	flags := notif.Data.Args[2]
+	flags := notif.Data.Args[flagsIdx]
 	path := resolvePath(pathname, pid)
 
 	if !checkNotifValid(notifFD, &notif.ID) {
@@ -770,7 +783,7 @@ func pathOnProcfs(pid uint32, raw string) bool {
 	return false
 }
 
-// checkDualPathProtected is the common logic for linkat and renameat2:
+// checkDualPathProtected is the common logic for linkat, renameat, and renameat2:
 // read two paths from args[1] and args[3], block if either is protected.
 func checkDualPathProtected(
 	notif *seccompNotif,
@@ -780,13 +793,26 @@ func checkDualPathProtected(
 	notifFD int,
 	syscallName string,
 ) {
-	oldpath, err := readStringFromPID(pid, notif.Data.Args[1])
+	checkDualPathProtectedAt(notif, resp, pid, protected, notifFD, 1, 3, syscallName)
+}
+
+func checkDualPathProtectedAt(
+	notif *seccompNotif,
+	resp *seccompNotifResp,
+	pid uint32,
+	protected map[string]bool,
+	notifFD int,
+	oldIdx int,
+	newIdx int,
+	syscallName string,
+) {
+	oldpath, err := readStringFromPID(pid, notif.Data.Args[oldIdx])
 	if err != nil {
 		resp.Error = -syscallErrno(err)
 		logf("BLOCKED %s: cannot read oldpath pid=%d: %v", syscallName, pid, err)
 		return
 	}
-	newpath, err := readStringFromPID(pid, notif.Data.Args[3])
+	newpath, err := readStringFromPID(pid, notif.Data.Args[newIdx])
 	if err != nil {
 		resp.Error = -syscallErrno(err)
 		logf("BLOCKED %s: cannot read newpath pid=%d: %v", syscallName, pid, err)

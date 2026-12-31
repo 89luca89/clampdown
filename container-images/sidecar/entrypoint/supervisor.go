@@ -162,7 +162,7 @@ func runSupervisor(notifFD int, protected map[string]bool, workdir string, allow
 			handleProtectedPathOp(&notif, &resp, pid, protected, notifFD, 1, int32(unix.EPERM), "mount_setattr")
 		case int32(unix.SYS_MOVE_MOUNT):
 			handleMoveMount(&notif, &resp, pid, protected, workdir, allowlist, notifFD)
-		case int32(unix.SYS_OPEN_TREE):
+		case int32(unix.SYS_OPEN_TREE), int32(sysOpenTreeAttr):
 			handleOpenTree(&notif, &resp, pid, workdir, allowlist, notifFD)
 		case int32(unix.SYS_FSOPEN):
 			handleSidecarPIDNSBlock(&notif, &resp, pid, myPIDNS, notifFD, "fsopen")
@@ -193,8 +193,12 @@ func runSupervisor(notifFD int, protected map[string]bool, workdir string, allow
 		// linkat/renameat2: args[1]=oldpath ptr, args[3]=newpath ptr (read inside checkDualPathProtected).
 		case int32(unix.SYS_LINKAT):
 			checkDualPathProtected(&notif, &resp, pid, protected, notifFD, "linkat")
+		case int32(unix.SYS_RENAMEAT):
+			checkDualPathProtected(&notif, &resp, pid, protected, notifFD, "renameat")
 		case int32(unix.SYS_RENAMEAT2):
 			checkDualPathProtected(&notif, &resp, pid, protected, notifFD, "renameat2")
+		case int32(unix.SYS_TRUNCATE):
+			handleProtectedPathOp(&notif, &resp, pid, protected, notifFD, 0, int32(unix.EACCES), "truncate")
 
 		// Firewall lock (netfilter modification).
 		case int32(unix.SYS_SETSOCKOPT):
@@ -203,7 +207,9 @@ func runSupervisor(notifFD int, protected map[string]bool, workdir string, allow
 			handleSocket(&notif, &resp, pid, myPIDNS, notifFD)
 
 		default:
-			resp.Flags = unix.SECCOMP_USER_NOTIF_FLAG_CONTINUE
+			if !dispatchLegacyPathSyscall(nr, &notif, &resp, pid, protected, myPIDNS, notifFD) {
+				resp.Flags = unix.SECCOMP_USER_NOTIF_FLAG_CONTINUE
+			}
 		}
 
 		sendResp(notifFD, &resp)
