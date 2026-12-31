@@ -647,9 +647,10 @@ func handlePIDCheck(
 	nr int32,
 	notifFD int,
 ) {
-	targetPID := notif.Data.Args[0]
+	// Narrow to kernel 32-bit pid_t to prevent upper-32-bit bypass.
+	targetPID := uint64(uint32(notif.Data.Args[0]))
 	if nr == int32(unix.SYS_PTRACE) {
-		targetPID = notif.Data.Args[1]
+		targetPID = uint64(uint32(notif.Data.Args[1]))
 	}
 
 	if !checkNotifValid(notifFD, &notif.ID) {
@@ -889,8 +890,9 @@ func handleSetsockopt(
 		return
 	}
 
-	level := notif.Data.Args[1]
-	optname := notif.Data.Args[2]
+	// Narrow to kernel 32-bit int level/optname.
+	level := uint64(uint32(notif.Data.Args[1]))
+	optname := uint64(uint32(notif.Data.Args[2]))
 
 	isNF := (level == unix.SOL_IP || level == unix.SOL_IPV6) && optname == iptSOSetReplace
 	if !isNF {
@@ -932,8 +934,9 @@ func handleSocket(
 		return
 	}
 
-	domain := notif.Data.Args[0]
-	protocol := notif.Data.Args[2]
+	// Narrow to kernel 32-bit int domain/protocol.
+	domain := uint64(uint32(notif.Data.Args[0]))
+	protocol := uint64(uint32(notif.Data.Args[2]))
 
 	if domain != unix.AF_NETLINK || protocol != unix.NETLINK_NETFILTER {
 		resp.Flags = unix.SECCOMP_USER_NOTIF_FLAG_CONTINUE

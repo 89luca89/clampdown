@@ -288,6 +288,10 @@ func handleExecve(
 		return
 	}
 
+	if !checkNotifValid(notifFD, &notif.ID) {
+		return
+	}
+
 	pathname, err := readStringFromPID(pid, notif.Data.Args[0])
 	if err != nil {
 		resp.Error = -syscallErrno(err)
