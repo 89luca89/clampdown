@@ -64,12 +64,16 @@ func reapZombies() {
 //   - openat -- block /proc/1/* opens from sidecar PID NS
 //   - unlinkat, symlinkat, linkat, renameat2 -- protect RO/masked paths
 //   - setsockopt, socket -- firewall lock (netfilter modification)
-var interceptedSyscalls = []uint32{
+// sysOpenTreeAttr is Linux 6.15+ open_tree_attr(2) (common NR 467 on amd64 & arm64).
+const sysOpenTreeAttr uint32 = 467
+
+var interceptedSyscalls = append([]uint32{
 	unix.SYS_UMOUNT2,
 	unix.SYS_MOUNT,
 	unix.SYS_MOUNT_SETATTR,
 	unix.SYS_MOVE_MOUNT,
 	unix.SYS_OPEN_TREE,
+	sysOpenTreeAttr,
 	unix.SYS_FSOPEN,
 	unix.SYS_FSCONFIG,
 	unix.SYS_FSMOUNT,
@@ -83,10 +87,12 @@ var interceptedSyscalls = []uint32{
 	unix.SYS_UNLINKAT,
 	unix.SYS_SYMLINKAT,
 	unix.SYS_LINKAT,
+	unix.SYS_RENAMEAT,
 	unix.SYS_RENAMEAT2,
+	unix.SYS_TRUNCATE,
 	unix.SYS_SETSOCKOPT,
 	unix.SYS_SOCKET,
-}
+}, legacyInterceptedSyscalls...)
 
 func main() {
 	if len(os.Args) < 2 {
